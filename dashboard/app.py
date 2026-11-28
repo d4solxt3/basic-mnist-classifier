@@ -36,9 +36,16 @@ from workspace import WIKILINK, Idea, Workspace, parse_time
 # ══════════════════════════════════════════════════════════════════════════
 # SETTINGS: edit freely
 # ══════════════════════════════════════════════════════════════════════════
-# Workspace to read. Also settable with `streamlit run app.py -- /path` or the
-# RESEARCH_WORKSPACE environment variable (both take precedence over this).
-WORKSPACE = os.environ.get("RESEARCH_WORKSPACE", str(Path(__file__).parent / "demo_workspace"))
+# Workspace to read: a full path (e.g. "~/alkade13" or "C:/Users/me/alkade13"), or just
+# a folder name, which is looked for in WORKSPACE_SEARCH below. Also settable with
+# `python launch.py /path` or the RESEARCH_WORKSPACE environment variable.
+WORKSPACE = os.environ.get("RESEARCH_WORKSPACE", "alkade13")
+WORKSPACE_SEARCH = [
+    Path(__file__).resolve().parents[2],    # the folder that holds basic-mnist-classifier
+    "~", "~/Desktop", "~/Documents", "~/Documents/GitHub", "~/GitHub", "~/projects", "~/Projects",
+    "~/code", "~/src", "~/dev", "~/repos", "~/research",
+    "~/OneDrive", "~/OneDrive/Desktop", "~/OneDrive/Documents",
+]
 
 # Live refresh
 LIVE_BY_DEFAULT = True
@@ -325,13 +332,21 @@ def live(body: Callable[[Workspace], None]) -> None:
     def _live() -> None:
         w = current_ws()
         if not w.exists():
-            st.error(f"Workspace not found: `{w.root}`. Set the path in the sidebar, "
-                     "or pass it to launch.py.")
-            if w.root == DEMO_PATH.resolve() and st.button("Create the demo workspace", type="primary"):
-                import random
-                import seed_demo
-                seed_demo.seed(w.root, random.Random(7))
-                st.rerun()
+            if is_bare_name(WORKSPACE) and w.root.name == WORKSPACE:
+                places = ", ".join(f"`{Path(b).expanduser()}`" for b in WORKSPACE_SEARCH)
+                st.error(f"Couldn't find a folder called `{WORKSPACE}`. Looked in: {places}.\n\n"
+                         f"Put its full path in `WORKSPACE` at the top of `app.py`, for example "
+                         f"`WORKSPACE = \"{Path.home() / WORKSPACE}\"`, or use **Change workspace** in the sidebar.")
+            else:
+                st.error(f"Workspace not found: `{w.root}`. Set the path in the sidebar, "
+                         "or in `WORKSPACE` at the top of `app.py`.")
+            if st.button("Open the demo workspace instead", key="open_demo"):
+                if not DEMO_PATH.is_dir():
+                    import random
+                    import seed_demo
+                    seed_demo.seed(DEMO_PATH.resolve(), random.Random(7))
+                st.session_state.ws_path = str(DEMO_PATH.resolve())
+                st.rerun(scope="app")
             return
         body(w)
         if w.warnings:
@@ -1433,9 +1448,24 @@ def rules_body(w: Workspace) -> None:
 # ══════════════════════════════════════════════════════════════════════════
 # App shell
 # ══════════════════════════════════════════════════════════════════════════
+def is_bare_name(spec: str) -> bool:
+    return len(Path(spec).parts) == 1 and not spec.startswith(("~", "."))
+
+
+def find_workspace(spec: str) -> Path:
+    """A full path is used as is; a bare folder name is looked for in WORKSPACE_SEARCH."""
+    if not is_bare_name(spec):
+        return Path(spec).expanduser()
+    for base in WORKSPACE_SEARCH:
+        candidate = Path(base).expanduser() / spec
+        if candidate.is_dir():
+            return candidate
+    return Path.home() / spec  # not found: the page says where it looked
+
+
 def default_workspace() -> str:
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    return str(Path(args[0] if args else WORKSPACE).expanduser())
+    return str(find_workspace(args[0] if args else WORKSPACE))
 
 
 def sidebar() -> None:

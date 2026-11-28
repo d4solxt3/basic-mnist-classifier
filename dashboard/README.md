@@ -43,11 +43,13 @@ without tabs or an address bar, if Chrome, Edge, Brave or Chromium is
 installed. Otherwise it opens a normal browser tab. A terminal window stays
 open while it runs, and closing it (or pressing Ctrl+C) stops the dashboard.
 
-Which workspace it opens: the `WORKSPACE` setting at the top of `app.py`
-(edit it once and the double-click files use it). You can also pass a path,
-like `python3 launch.py ~/research`. To pass a path to the double-click files,
-edit their last `launch.py` line. With nothing set, it opens the demo and
-offers to create it.
+Which workspace it opens: the `WORKSPACE` setting at the top of `app.py`. It is set
+to the folder name `alkade13`, which the dashboard looks for next to
+`basic-mnist-classifier`, in your home folder, and in Desktop, Documents and a few other
+usual places (the list is `WORKSPACE_SEARCH`, just below it). If yours lives somewhere
+else, put the full path there instead, e.g. `WORKSPACE = "~/work/alkade13"`. You can also
+pass a path, like `python3 launch.py ~/work/alkade13`. If the folder isn't found, the
+dashboard says where it looked and offers the demo instead.
 
 More options (`python3 launch.py --help`):
 
@@ -80,10 +82,10 @@ python seed_demo.py
 ```
 
 ```bash
-streamlit run app.py
+streamlit run app.py -- demo_workspace
 ```
 
-Open http://localhost:8501. To watch it update live, run this in a second terminal while the dashboard is open:
+Open http://localhost:8501. (Plain `streamlit run app.py` opens your own workspace, `WORKSPACE` in `app.py`.) To watch it update live, run this in a second terminal while the dashboard is open:
 
 ```bash
 python seed_demo.py --live
