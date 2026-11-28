@@ -26,6 +26,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import setup_agents
+
 MARKER = ".demo_workspace"
 DEFAULT_PATH = Path(__file__).resolve().parent / "demo_workspace"
 AGENTS = ["claude", "gpt", "gemini"]
@@ -138,30 +140,15 @@ NOTEBOOK = [
 
 RULES = """# Shared rules for all agents
 
-These rules apply to every model working in this workspace. `CLAUDE.md` is a
-symlink to this file, so edit it here.
+These rules apply to every model working in this workspace. CLAUDE.md,
+GEMINI.md and GPT.md are links to this file, so edit it here.
 
-## Ideas
-- One file per idea in `ideas/`, with frontmatter: `title`, `status`, `proposed_by`, `tags`, `created`.
-- New ideas start as `status: proposed`. **Only the human (`me`) moves an idea to `testing`.**
-- Statuses: proposed → testing → supported | refuted, or parked at any point.
-- Link related work with `[[idea-id]]` wikilinks.
-
-## Reviews
-- Review someone else's idea in `reviews/<idea>--<you>.md` with `target`, `reviewer`, `verdict`.
-- Verdicts: `holds`, `needs-work`, `broken`. Use `broken` only when a result is wrong.
-
-## Experiments
-- Every run appends one line to `results.jsonl` and writes per-step curves to `runs/<id>/metrics.jsonl`.
-- Long-running work gets a `jobs/<id>.json` with a log file. Update `status` when it ends.
-- GPU: one 8 GB card. Check `nvidia-smi` before launching; keep batch ≤ 256 for the CNN.
-
-## Notebook
-- Append to `notebook.md` as `## YYYY-MM-DD HH:MM · <model> · <kind>`.
-- Kinds: plan, observation, result, question, decision, note.
-
-## Proofs
-- Lean files go in `proofs/`. Don't merge a proof with `sorry` into a `supported` idea.
+## How we work
+- Propose before you test: write the idea, then wait for `me` to approve it.
+- Review each other's ideas and try to break them.
+- Every claim needs a run in results.jsonl or a proof with no `sorry`.
+- Commit code before a run and record the commit hash.
+- One 8 GB GPU: keep batch size at most 256 for the CNN, and check what's running first.
 """
 
 LEAN_INTERP = """import Mathlib
@@ -370,12 +357,12 @@ def seed(root: Path, rng: random.Random) -> None:
     commits: list[tuple[datetime, str, str, list[str]]] = []  # when, author, msg, paths
 
     # rules (+ CLAUDE.md symlink)
-    write(root / "AGENTS.md", RULES, now - timedelta(days=14))
-    try:
-        os.symlink("AGENTS.md", root / "CLAUDE.md")
-    except (OSError, NotImplementedError):
-        shutil.copy(root / "AGENTS.md", root / "CLAUDE.md")  # Windows without symlink rights
-    commits.append((now - timedelta(days=14), "me", "Add shared agent rules", ["AGENTS.md", "CLAUDE.md"]))
+    write(root / "AGENTS.md", RULES)
+    setup_agents.apply(root)  # dashboard section + CLAUDE.md / GEMINI.md / GPT.md links
+    two_weeks = (now - timedelta(days=14)).timestamp()
+    os.utime(root / "AGENTS.md", (two_weeks, two_weeks))
+    commits.append((now - timedelta(days=14), "me", "Add shared agent rules",
+                    ["AGENTS.md", *setup_agents.LINKS]))
 
     # ideas
     for iid, title, status, by, tags, days, body in IDEAS:

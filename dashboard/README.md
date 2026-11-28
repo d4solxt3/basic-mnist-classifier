@@ -8,14 +8,62 @@ from your phone).
 
 | File | What it is |
 |---|---|
+| `Research Dashboard.command` / `Research Dashboard.bat` | Double-click to start it (macOS / Windows). |
+| `launch.py` | The launcher behind those: sets itself up on first run, starts the server, opens an app window. |
 | `app.py` | The UI. **All settings are at the top**: workspace path, statuses, colours, refresh rate, stall threshold, GPU size. |
 | `workspace.py` | Reading and parsing the files. No Streamlit imports, so you can use it from scripts or notebooks. File layout constants are at its top. |
+| `agent_rules.md` | What the models need to know so their files show up correctly (see [Tell the models](#tell-the-models-about-it)). |
+| `setup_agents.py` | Puts `agent_rules.md` into a workspace's `AGENTS.md` and links `GEMINI.md` / `GPT.md` to it. |
 | `seed_demo.py` | Creates a sample workspace, and with `--live` keeps it changing. |
-| `tests/` | `pytest` tests for `workspace.py`. |
+| `tests/` | `pytest` tests. |
 
-## Run it
+## Run it as an app
 
-Needs Python 3.9+.
+You only need Python 3.9 or newer (from python.org, or your package manager).
+
+- **macOS**: double-click `Research Dashboard.command`. Drag it to the Dock to keep it there.
+- **Windows**: double-click `Research Dashboard.bat`. To put it on the desktop, right-click it
+  and choose Send to > Desktop (create shortcut).
+- **Linux**, or from any terminal:
+
+  ```bash
+  python3 launch.py
+  ```
+
+  To add **Research Dashboard** to your applications menu, run this once:
+
+  ```bash
+  python3 launch.py ~/research --shortcut
+  ```
+
+The first start takes a minute or two while it installs Streamlit and pandas into a
+private `.venv` folder next to the code (it needs internet that one time). After
+that it starts in a few seconds and opens the dashboard in a window of its own,
+without tabs or an address bar, if Chrome, Edge, Brave or Chromium is
+installed. Otherwise it opens a normal browser tab. A terminal window stays
+open while it runs, and closing it (or pressing Ctrl+C) stops the dashboard.
+
+Which workspace it opens: the `WORKSPACE` setting at the top of `app.py`
+(edit it once and the double-click files use it). You can also pass a path,
+like `python3 launch.py ~/research`. To pass a path to the double-click files,
+edit their last `launch.py` line. With nothing set, it opens the demo and
+offers to create it.
+
+More options (`python3 launch.py --help`):
+
+| Option | What it does |
+|---|---|
+| `--phone` | Also reachable from your phone over Tailscale, and prints the address to open there (see below). |
+| `--demo` | Use the demo workspace, creating it if missing. Add `--live` to keep it changing. |
+| `--tab` | Open a normal browser tab instead of an app window. |
+| `--port 8600` | Start looking for a free port at 8600 (default 8501). |
+| `--shortcut` | Linux: add an app-menu entry that runs the same command, minus `--shortcut`. |
+
+To start over (for example after upgrading Python), delete the `.venv` folder.
+
+## Run it with Streamlit directly
+
+If you'd rather manage Python packages yourself:
 
 ```bash
 cd dashboard
@@ -99,6 +147,41 @@ reloading the page. Only the data areas refresh, so typing in a form or filter
 is never interrupted. Files are re-parsed only when their size or modification
 time changes, and appended JSONL is read incrementally.
 
+## Tell the models about it
+
+The dashboard only shows what the models write in the formats it reads.
+`agent_rules.md` spells those out for them: the names to use (`claude`, `gpt`,
+`gemini`), the frontmatter fields, the notebook heading, the results and jobs
+JSON, keeping job logs moving so they aren't flagged as stalled, and so on.
+
+Put it in your workspace with:
+
+```bash
+python3 setup_agents.py ~/research --dry-run
+```
+
+```bash
+python3 setup_agents.py ~/research
+```
+
+You can also click **Update agent instructions** on the dashboard's **Rules** page. Either way:
+
+- `AGENTS.md` gets a "Working with the dashboard" section between two marker
+  comments. Nothing else in the file changes, and running it again only
+  updates that section. To change the wording, edit `agent_rules.md` and
+  re-run.
+- `GEMINI.md` and `GPT.md` become links to `AGENTS.md`, like your `CLAUDE.md`,
+  so all three models read one set of rules. Gemini CLI reads `GEMINI.md`.
+  Codex reads `AGENTS.md` directly, so it needs nothing extra; `GPT.md` is
+  there for any other GPT tool you point at it. On Windows without symlink
+  permission, it writes a short file that imports `AGENTS.md` (`@AGENTS.md`)
+  instead.
+- An existing `GEMINI.md` or `GPT.md` with its own content is left alone, and
+  you're told how to hook it up.
+
+The **Rules** page shows what each model reads and warns if one of the files
+stops pointing at `AGENTS.md`.
+
 ## What it writes
 
 The dashboard only reads, except when you click something:
@@ -108,6 +191,7 @@ The dashboard only reads, except when you click something:
 | Status button, Approve or Park | Rewrites just the `status:` line in the idea's frontmatter (atomic write, rest of the file byte-for-byte unchanged). With `LOG_STATUS_CHANGES = True` it also appends a `me · decision` notebook entry so the agents see it. |
 | New idea | Creates a new file in `ideas/` and never overwrites one. |
 | Add notebook entry | Appends to `notebook.md`. |
+| Update agent instructions (Rules page) | Same as `setup_agents.py` above. |
 
 ## File formats it understands
 
@@ -135,8 +219,19 @@ signed in to the same tailnet. The dashboard has no login of its own, so anyone
 who can reach it can change idea statuses. Tailscale keeps it private to your
 tailnet. Don't use `tailscale funnel`, which publishes it to the internet.
 
-**Option A, HTTPS through `tailscale serve` (recommended).** Streamlit stays on
-localhost and Tailscale proxies it, so it is never exposed on your Wi-Fi or LAN.
+The simplest way is the launcher:
+
+```bash
+python3 launch.py --phone
+```
+
+It listens on this computer's Tailscale address only (not your Wi-Fi or LAN) and
+prints the address to open on your phone, e.g. `http://my-desktop.tail1234.ts.net:8501`.
+
+**Option A, HTTPS through `tailscale serve`.** Streamlit stays on
+localhost (the default in `.streamlit/config.toml`) and Tailscale proxies it,
+so it is never exposed on your Wi-Fi or LAN. Start the dashboard as usual (the
+launcher, or):
 
 ```bash
 streamlit run app.py
@@ -157,7 +252,7 @@ command tells you if they're missing.) Stop sharing with:
 tailscale serve reset
 ```
 
-**Option B: bind Streamlit to the Tailscale address.**
+**Option B: bind Streamlit to the Tailscale address yourself.** This is what `--phone` does.
 
 ```bash
 streamlit run app.py --server.address "$(tailscale ip -4)"
@@ -193,4 +288,4 @@ Tips for the phone:
 python -m pytest tests
 ```
 
-Tested with Streamlit 1.40 and 1.67, pandas 2.3 and 3.0, on Python 3.13.
+Tested with Streamlit 1.40 and 1.67, pandas 2.3 and 3.0, on Python 3.12 and 3.13 (Linux).

@@ -228,7 +228,8 @@ def test_demo_search_activity_usage_rules(demo):
     usage = demo.usage_frame
     assert set(usage["model"]) == {"claude", "gpt", "gemini"} and usage["cost_usd"].sum() > 0
     text, aliases = demo.rules()
-    assert "Shared rules" in text and aliases[0][2] is True
+    assert "Shared rules" in text
+    assert [(a, s) for a, s, _ in aliases] == [("CLAUDE.md", "ok"), ("GEMINI.md", "ok"), ("GPT.md", "ok")]
 
 
 def test_create_idea_never_overwrites(tmp_path):

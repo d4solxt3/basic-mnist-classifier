@@ -45,7 +45,7 @@ PROOF_SUFFIXES = (".lean", ".tex")
 PROOF_HOLES = ("sorry", "admit")       # words counted as unfinished proof steps
 USAGE_FILE = "usage.jsonl"
 RULES_FILE = "AGENTS.md"
-RULES_ALIASES = ("CLAUDE.md",)         # expected to be symlinks to RULES_FILE
+RULES_ALIASES = ("CLAUDE.md", "GEMINI.md", "GPT.md")   # expected to be links to RULES_FILE
 
 # Format used when this module writes timestamps (new notebook entries, ideas).
 TIME_FORMAT = "%Y-%m-%d %H:%M"
@@ -822,24 +822,14 @@ class Workspace:
         return df if df is not None else pd.DataFrame(columns=cols)
 
     # ── rules ────────────────────────────────────────────────────────────
-    def rules(self) -> tuple[str, list[tuple[str, str, bool]]]:
-        """(AGENTS.md text, [(alias, description, ok), ...])."""
+    def rules(self) -> tuple[str, list[tuple[str, str, str]]]:
+        """(AGENTS.md text, [(alias, state, description), ...]) where state is
+        'ok' (links to / imports AGENTS.md), 'missing' or 'differs'."""
+        from setup_agents import link_state  # stdlib-only helper shared with the CLI
+
         main = self.path(RULES_FILE)
         text = _read_text(main) if main.is_file() else ""
-        status = []
-        for alias in RULES_ALIASES:
-            a = self.path(alias)
-            if a.is_symlink():
-                target = os.readlink(a)
-                ok = main.exists() and a.resolve() == main.resolve()
-                status.append((alias, f"symlink → {target}", ok))
-            elif a.is_file():
-                same = main.is_file() and _read_text(a) == text
-                status.append((alias, "regular file, identical copy" if same
-                               else "regular file that DIFFERS from " + RULES_FILE, same))
-            else:
-                status.append((alias, "missing", False))
-        return text, status
+        return text, [(alias, *link_state(self.root, alias)) for alias in RULES_ALIASES]
 
     # ── git ──────────────────────────────────────────────────────────────
     def git_log(self, n: int = 30) -> list[dict]:

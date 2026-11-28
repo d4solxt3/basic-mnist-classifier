@@ -30,6 +30,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+import setup_agents
 from workspace import WIKILINK, Idea, Workspace, parse_time
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -90,6 +91,7 @@ OTHER_COLOUR = "#8c8c8c"
 # ══════════════════════════════════════════════════════════════════════════
 
 PAGES: dict[str, Any] = {}  # filled in main(); used for in-app navigation
+DEMO_PATH = Path(__file__).parent / "demo_workspace"
 KIND_ICONS = {"idea": "💡", "review": "📝", "notebook": "📓", "proof": "∀", "run": "📈",
               "job": "⚙️", "rules": "📜", "file": "📄", "git": "🔀"}
 
@@ -202,19 +204,31 @@ def fmt_time(t: datetime | None) -> str:
 
 
 def link_for(w: Workspace, kind: str, ref: str) -> str | None:
-    """Relative URL that opens an item inside the dashboard."""
+    """Relative link that opens an item inside the dashboard: `./?open=idea:adam-eps`.
+    It goes through the main URL because Streamlit 1.40 shows a bogus "Page not found"
+    dialog when a page URL such as `ideas?idea=x` is loaded directly, and it has a single
+    parameter because 1.40's graph renderer breaks on `&` in node links."""
+    if kind in ("idea", "review", "run", "job", "proof"):
+        return "./?open=" + quote(f"{kind}:{ref}", safe=":")
+    if kind in ("notebook", "rules"):
+        return f"./?open={kind}"
+    return None
+
+
+def open_target(w: Workspace, target: str) -> tuple[str, dict] | None:
+    """Where a link made by link_for() goes: (page, query params)."""
+    kind, _, ref = target.partition(":")
     if kind == "idea":
-        return f"ideas?idea={quote(ref)}"
+        return "ideas", {"idea": ref}
     if kind == "review":
         r = next((r for r in w.reviews if r.id == ref), None)
         tgt = w.review_target(r) if r else None
-        return f"ideas?idea={quote(tgt)}&review={quote(ref)}" if tgt else None
-    if kind == "run":
-        return f"results?run={quote(ref)}"
-    if kind == "job":
-        return f"jobs?job={quote(ref)}"
-    if kind == "proof":
-        return f"proofs?file={quote(ref)}"
+        return ("ideas", {"idea": tgt, "review": ref}) if tgt else ("ideas", {})
+    if kind in ("run", "job", "proof"):
+        page, key = {"run": ("results", "run"), "job": ("jobs", "job"), "proof": ("proofs", "file")}[kind]
+        return page, {key: ref}
+    if kind in ("notebook", "rules"):
+        return kind, {}
     return None
 
 
@@ -240,6 +254,7 @@ def render_links(text: str, w: Workspace) -> str:
         return f'<span style="opacity:0.6" title="no such page">{html.escape(label)}?</span>'
 
     def prose(chunk: str) -> str:
+        chunk = re.sub(r"<!--.*?-->", "", chunk, flags=re.S)  # comments are invisible in markdown anyway
         return WIKILINK.sub(link, _TAG_START.sub("&lt;", chunk))
 
     text, out, pos = text or "", [], 0
@@ -310,8 +325,13 @@ def live(body: Callable[[Workspace], None]) -> None:
     def _live() -> None:
         w = current_ws()
         if not w.exists():
-            st.error(f"Workspace not found: `{w.root}`. Create the demo with "
-                     "`python seed_demo.py`, or set the path in the sidebar.")
+            st.error(f"Workspace not found: `{w.root}`. Set the path in the sidebar, "
+                     "or pass it to launch.py.")
+            if w.root == DEMO_PATH.resolve() and st.button("Create the demo workspace", type="primary"):
+                import random
+                import seed_demo
+                seed_demo.seed(w.root, random.Random(7))
+                st.rerun()
             return
         body(w)
         if w.warnings:
@@ -405,10 +425,10 @@ def build_inbox(w: Workspace) -> list[dict]:
                           "detail": f"proposed by {i.proposed_by or '?'} · {ago(i.created or i.mtime)}"
                                     + (f" · {' '.join('#' + t for t in i.tags)}" if i.tags else "")})
     _, aliases = w.rules()
-    for alias, desc, ok in aliases:
-        if not ok and w.path("AGENTS.md").exists():
+    for alias, state, desc in aliases:
+        if state == "differs" and w.path("AGENTS.md").exists():
             items.append({"rank": 1, "kind": "rules", "ref": alias, "time": 0,
-                          "title": f"{alias} is not a symlink to AGENTS.md", "detail": desc})
+                          "title": f"{alias} no longer points at AGENTS.md", "detail": desc})
     items.sort(key=lambda x: (x["rank"], -x["time"]))
     return items
 
@@ -661,7 +681,7 @@ def idea_detail(w: Workspace, idea_id: str) -> None:
         if not back:
             st.caption("Nothing links here with [[" + idea.id + "]] yet.")
         for b in back:
-            url = link_for(w, b["kind"], b["ref"]) if b["kind"] != "notebook" else "notebook"
+            url = link_for(w, b["kind"], b["ref"])
             html_md(f"{KIND_ICONS.get(b['kind'], '•')} {a_tag(url, b['title']) if url else html.escape(b['title'])}")
 
         out = [(t, w.resolve(t)) for t in idea.links]
@@ -1124,6 +1144,7 @@ def gpu_panel(w: Workspace) -> None:
 # ══════════════════════════════════════════════════════════════════════════
 def page_proofs() -> None:
     apply_goto("proofs")
+    show_flash()
     st.title("Proofs")
     live(proofs_table)
     w0 = current_ws()
@@ -1171,6 +1192,7 @@ def proof_view(w: Workspace, file_id: str) -> None:
 # Graph
 # ══════════════════════════════════════════════════════════════════════════
 def page_graph() -> None:
+    show_flash()
     st.title("Graph")
     c1, c2, c3, c4 = st.columns(4)
     show_reviews = c1.toggle("Reviews", value=True, key="g_reviews")
@@ -1264,6 +1286,7 @@ SEARCH_KINDS = ["idea", "review", "notebook", "run", "job", "proof", "rules"]
 
 
 def page_search() -> None:
+    show_flash()
     st.title("Search")
     q = st.text_input("Search everything", key="search_q", placeholder="e.g. ECE, OOM, sorry, lottery")
     c1, c2 = st.columns([1, 4], vertical_alignment="center")
@@ -1304,9 +1327,7 @@ def search_results(w: Workspace, q: str, regex: bool, kinds: list[str]) -> None:
     for (kind, ref), hs in groups.items():
         with st.container(border=True):
             title = hs[0].title
-            url = link_for(w, kind, ref) if kind != "notebook" else "notebook"
-            if kind == "rules":
-                url = "rules"
+            url = link_for(w, kind, ref)
             when = f" · {ago(hs[0].time)}" if hs[0].time else ""
             html_md(f"{KIND_ICONS.get(kind, '•')} <b>{a_tag(url, title) if url else html.escape(title)}</b> "
                     f"{muted(kind + when)}")
@@ -1318,6 +1339,7 @@ def search_results(w: Workspace, q: str, regex: bool, kinds: list[str]) -> None:
 # Spend
 # ══════════════════════════════════════════════════════════════════════════
 def page_spend() -> None:
+    show_flash()
     st.title("Spend")
     c1, c2 = st.columns(2)
     window = c1.segmented_control("Range", ["7 days", "14 days", "30 days", "All"], default="14 days",
@@ -1371,14 +1393,35 @@ def spend(w: Workspace, window: str, measure: str) -> None:
 # Rules
 # ══════════════════════════════════════════════════════════════════════════
 def page_rules() -> None:
+    show_flash()
     st.title("Rules")
     live(rules_body)
 
 
 def rules_body(w: Workspace) -> None:
     text, aliases = w.rules()
-    for alias, desc, ok in aliases:
-        (st.success if ok else st.warning)(f"`{alias}`: {desc}", icon="🔗" if ok else "⚠️")
+    section = setup_agents.section_state(text)
+    st.markdown("**What each model reads**")
+    for alias, state, desc in aliases:
+        if state == "ok":
+            st.success(f"`{alias}`: {desc}", icon="🔗")
+        elif state == "missing":
+            st.info(f"`{alias}`: missing", icon="➖")
+        else:
+            st.warning(f"`{alias}`: {desc}", icon="⚠️")
+    if section == "current":
+        st.success("AGENTS.md has the current “Working with the dashboard” section.", icon="✅")
+    else:
+        st.warning("AGENTS.md is missing the “Working with the dashboard” section." if section == "missing"
+                   else "The dashboard section in AGENTS.md is older than agent_rules.md.", icon="⚠️")
+    if section != "current" or any(state == "missing" for _, state, _ in aliases):
+        if st.button("Update agent instructions", type="primary", key="setup_agents"):
+            for line in setup_agents.apply(w.root):
+                flash(line, icon="📜")
+            st.rerun()
+        st.caption("Writes the section from dashboard/agent_rules.md into AGENTS.md (between marker comments) "
+                   "and links any missing CLAUDE.md / GEMINI.md / GPT.md to it. Files with their own "
+                   "content are left alone.")
     if not text:
         st.info("No AGENTS.md in this workspace.")
         return
@@ -1428,6 +1471,10 @@ def main() -> None:
         "rules": st.Page(page_rules, title="Rules", icon=":material/gavel:", url_path="rules"),
     })
     nav = st.navigation(list(PAGES.values()))
+    target = st.query_params.get("open")
+    route = open_target(current_ws(), target) if target else None
+    if route:  # a link made by link_for(): open that page with those params
+        goto(route[0], **route[1])
     sidebar()
     nav.run()
 
